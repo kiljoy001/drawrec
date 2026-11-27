@@ -6,3 +6,4 @@ drawterm.exe
 /replay/drawrecdump
 /replay/drawreplay
 /test/drawclient
+/devsrv/drawsrv
