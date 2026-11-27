@@ -122,12 +122,17 @@ def run(args, workdir):
             drawrec.wait_for_draw(server)
             paths.append(server.shot("release%d" % i))
 
-        for line in drawrec.cleanup_rc(args.mnt):
-            rc(line, strict=False)
-        parent = os.path.dirname(args.mnt.rstrip("/"))
-        if parent == "/tmp/drawrec" or parent.startswith("/tmp/drawrec/"):
-            rc("rm -rf %s" % parent, strict=False)
     finally:
+        # clean up on the target even when a step above failed
+        if target is not None and target.session is not None:
+            try:
+                for line in drawrec.cleanup_rc(args.mnt):
+                    target.run(line)
+                parent = os.path.dirname(args.mnt.rstrip("/"))
+                if parent == "/tmp/drawrec" or parent.startswith("/tmp/drawrec/"):
+                    target.run("rm -rf %s" % parent)
+            except Exception as e:
+                print("cleanup on target failed: %s" % e, file=sys.stderr)
         if target is not None:
             target.close()
         if server.alive():

@@ -510,6 +510,11 @@ class VtfsTarget:
         words = self.p.readfile("/clone").decode("utf-8", "replace").split()
         if not words or not words[0].isdigit():
             raise RuntimeError("vtfs /clone did not return a session")
+        if words[0] == "1":
+            # session 1 belongs to the machine's owner; never use or free it
+            self.p.close()
+            self.p = None
+            raise RuntimeError("vtfs /clone returned session 1; refusing it")
         self.session = words[0]
         return self
 
