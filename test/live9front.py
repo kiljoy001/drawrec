@@ -22,7 +22,11 @@ sys.path.insert(0, os.path.join(REPO, "harness"))
 import drawrec
 
 ERRFILE = "/tmp/drawrec/prog.err"
-POSITIONS = [(160, 150), (320, 240), (480, 300)]
+# Cell centres of colors on a 1024x768 screen: r=(5,25,1019,763), 16x16 cells
+# of 63.4x46.1 pixels, each inset by 1.  (160,150) is in column 2, row 2;
+# (290,232) in column 4, row 4; (480,324) in column 7, row 6.  Points on a
+# cell boundary such as (320,240) fall on the 2-pixel grid lines.
+POSITIONS = [(160, 150), (290, 232), (480, 324)]
 
 
 def parse_args():
