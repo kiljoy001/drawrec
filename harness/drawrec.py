@@ -72,10 +72,12 @@ class Server:
     workdir/drawsrv.log; DRAWREC=workdir/log when record is true.
     """
 
-    def __init__(self, workdir, addr="127.0.0.1:0", size="1024x768", record=True):
+    def __init__(self, workdir, addr="127.0.0.1:0", size="1024x768", record=True,
+                 chan=None):
         self.workdir = os.path.abspath(workdir)
         self.host, self.port = _split_addr(addr)
         self.size = size
+        self.chan = chan	# screen channel, e.g. "x8r8g8b8" or "m8"; None: default
         self.record = record
         self.ctl = os.path.join(self.workdir, "ctl")
         self.logpath = os.path.join(self.workdir, "log")
@@ -101,6 +103,8 @@ class Server:
         env["DRAWNULL_SIZE"] = self.size
         env["DRAWNULL_CTL"] = self.ctl
         env.pop("DRAWNULL_CHAN", None)
+        if self.chan:
+            env["DRAWNULL_CHAN"] = self.chan
         if self.record:
             env["DRAWREC"] = self.logpath
         else:
@@ -274,7 +278,7 @@ class Server:
         raise TimeoutError("sync reply did not appear: %s" % path)
 
 
-def wait_for_draw(server, timeout=10.0, quiet=0.5):
+def wait_for_draw(server, timeout=10.0, quiet=0.5, require_change=True):
     """Wait until the screen has settled after input.
 
     Polls Server.sync(), which flushes the recorder and reports the current
@@ -283,7 +287,9 @@ def wait_for_draw(server, timeout=10.0, quiet=0.5):
     updates it -- so a draw that landed just before this call is not
     missed.  Returns once the count has changed and then stayed unchanged
     for `quiet` seconds; raises TimeoutError if nothing changed within
-    `timeout`.
+    `timeout`.  With require_change=False, input that draws nothing is
+    allowed: it returns once the count has been unchanged for `quiet`
+    seconds, changed or not.
     """
     base = server._lastsync[0] if server._lastsync is not None else None
     start = time.monotonic()
@@ -299,7 +305,7 @@ def wait_for_draw(server, timeout=10.0, quiet=0.5):
             base = flushes
             changed = True
             stable = now
-        elif changed and now - stable >= quiet:
+        elif (changed or not require_change) and now - stable >= quiet:
             return
         time.sleep(0.02)
     raise TimeoutError("screen did not settle within %.1fs" % timeout)
@@ -452,17 +458,20 @@ def mount_rc(host, port, mnt):
     ]
 
 
-def run_rc(mnt, program):
+def run_rc(mnt, program, font=None, errfile=None):
     """rc lines that run PROGRAM in its own namespace with drawsrv's /dev.
 
     Two lines are needed: the background command, then the assignment that
     captures the background process id in drawrecpid.  Do not use $pid:
     that is rc's own variable (the shell's pid).  bind -b puts the mounted
     devices at the front of the union /dev, leaving the caller's /dev
-    alone.
+    alone.  font, if given, sets $font for the program only; errfile, if
+    given, receives the program's standard error.
     """
+    setfont = "font=%s; " % font if font else ""
+    redir = " >[2]%s" % errfile if errfile else ""
     return [
-        "@{rfork n; bind -b %s /dev; exec %s} &" % (mnt, program),
+        "@{rfork n; bind -b %s /dev; %sexec %s%s} &" % (mnt, setfont, program, redir),
         "drawrecpid=$apid",
     ]
 

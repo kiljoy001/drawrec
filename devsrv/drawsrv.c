@@ -123,6 +123,7 @@ struct Conn
 };
 
 static int	verbose;
+static int	trace;	/* DRAWSRV_TRACE set: print every 9P message */
 static Qid	rootqid = { Rootpath, 0, QTDIR };
 static uchar	*rootlisting;
 static int	rootlen;
@@ -361,6 +362,17 @@ connclunk(Conn *c)
 }
 
 static void
+tracef(char *dir, Fcall *f)
+{
+	char *s;
+
+	if((s = smprint("%F", f)) == nil)
+		return;
+	fprintf(stderr, "%s %s\n", dir, s);
+	free(s);
+}
+
+static void
 sendfcall(Conn *c, Fcall *f)
 {
 	uchar *p;
@@ -370,6 +382,8 @@ sendfcall(Conn *c, Fcall *f)
 	if(p == nil)
 		return;
 	n = convS2M(f, p, c->msize);
+	if(trace)
+		tracef("->", f);
 	if(n > 0){
 		qlock(&c->wlock);
 		netsend(c->fd, p, n);
@@ -1038,6 +1052,8 @@ xversion(Conn *c, Fcall *f)
 static void
 handle(Conn *c, Fcall *f)
 {
+	if(trace)
+		tracef("<-", f);
 	switch(f->type){
 	case Tversion:
 		xversion(c, f);
@@ -1258,6 +1274,10 @@ main(int argc, char **argv)
 		usage();
 
 	boot();
+	if(hostenvset("DRAWSRV_TRACE")){
+		trace = 1;
+		fmtinstall('F', fcallfmt);
+	}
 	probe();
 	buildroot();
 

@@ -161,3 +161,9 @@ netclose(int fd)
 {
 	return close(fd);
 }
+
+int
+hostenvset(char *name)
+{
+	return getenv(name) != NULL;
+}

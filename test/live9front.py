@@ -21,6 +21,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "harness"))
 import drawrec
 
+ERRFILE = "/tmp/drawrec/prog.err"
 POSITIONS = [(160, 150), (320, 240), (480, 300)]
 
 
@@ -32,6 +33,8 @@ def parse_args():
     ap.add_argument("--token-file", required=True, help="vtfs token file")
     ap.add_argument("--vtfs-repo", required=True, help="directory containing p9client.py")
     ap.add_argument("--program", default="colors", help="program to run (default colors)")
+    ap.add_argument("--chan", default=None, help="drawsrv screen channel, e.g. m8")
+    ap.add_argument("--font", default=None, help="$font for the program on the target")
     ap.add_argument("--mnt", default="/tmp/drawrec/mnt", help="target mount point")
     ap.add_argument("--size", default="1024x768", help="drawsrv screen size")
     ap.add_argument("--out", default=None,
@@ -66,7 +69,7 @@ def print_plan(args, workdir):
     for line in drawrec.mount_rc(host, port, args.mnt):
         print("  " + line)
     print("target: run rc")
-    for line in drawrec.run_rc(args.mnt, args.program):
+    for line in drawrec.run_rc(args.mnt, args.program, args.font, ERRFILE):
         print("  " + line)
     print("local: wait_for_draw; shot %s" % os.path.join(fd, "shots", "start.ppm"))
     for i, (x, y) in enumerate(POSITIONS):
@@ -89,7 +92,7 @@ def print_plan(args, workdir):
 def run(args, workdir):
     os.makedirs(workdir, exist_ok=True)
     os.makedirs(os.path.join(workdir, "shots"), exist_ok=True)
-    server = drawrec.Server(workdir, addr=args.addr, size=args.size)
+    server = drawrec.Server(workdir, addr=args.addr, size=args.size, chan=args.chan)
     target = None
     try:
         server.start()
@@ -107,7 +110,7 @@ def run(args, workdir):
         for line in drawrec.mount_rc(server.host, server.port, args.mnt):
             rc(line)
         print("mounted on %s" % args.mnt, flush=True)
-        for line in drawrec.run_rc(args.mnt, args.program):
+        for line in drawrec.run_rc(args.mnt, args.program, args.font, ERRFILE):
             rc(line)
         print("started %s" % args.program, flush=True)
 
@@ -116,16 +119,19 @@ def run(args, workdir):
         paths.append(server.shot("start"))
         for i, (x, y) in enumerate(POSITIONS):
             server.mouse(x, y, 1)
-            drawrec.wait_for_draw(server)
+            drawrec.wait_for_draw(server, require_change=False)
             paths.append(server.shot("click%d" % i))
             server.mouse(x, y, 0)
-            drawrec.wait_for_draw(server)
+            drawrec.wait_for_draw(server, require_change=False)
             paths.append(server.shot("release%d" % i))
 
     finally:
         # clean up on the target even when a step above failed
         if target is not None and target.session is not None:
             try:
+                out, _ = target.run("cat %s" % ERRFILE)
+                if out:
+                    print("program stderr:\n" + out)
                 for line in drawrec.cleanup_rc(args.mnt):
                     target.run(line)
                 parent = os.path.dirname(args.mnt.rstrip("/"))
