@@ -399,10 +399,10 @@ titlewrite(char *buf)
  * in memory, so swap the red and blue bytes before writing.
  */
 static int
-nullpixels(uchar **bufp, Rectangle *rp)	/* drawlock held */
+nullpixels(uchar **bufp, Rectangle *rp, int w, int h)	/* drawlock held */
 {
 	Memimage *m;
-	Rectangle r;
+	Rectangle r, cr;
 	uchar *buf, *p;
 	int n;
 
@@ -411,16 +411,24 @@ nullpixels(uchar **bufp, Rectangle *rp)	/* drawlock held */
 	r = gscreen->clipr;
 	if(badrect(r) || Dx(r) <= 0 || Dy(r) <= 0)
 		return -1;
-	n = Dx(r)*Dy(r)*3;
-	m = allocmemimage(Rect(0, 0, Dx(r), Dy(r)), RGB24);
+	if(w <= 0 || h <= 0){
+		w = Dx(r);
+		h = Dy(r);
+	}
+	if(w < Dx(r) || h < Dy(r))
+		return -1;
+	cr = Rect(0, 0, w, h);
+	n = w*h*3;
+	m = allocmemimage(cr, RGB24);
 	buf = nil;
 	if(m != nil){
-		memimagedraw(m, m->r, gscreen, r.min, nil, ZP, S);
+		memfillcolor(m, 0x000000FF);
+		memimagedraw(m, Rect(0, 0, Dx(r), Dy(r)), gscreen, r.min, nil, ZP, S);
 		if((buf = malloc(n)) != nil)
 			n = unloadmemimage(m, m->r, buf, n);
 		freememimage(m);
 	}
-	if(buf == nil || n != Dx(r)*Dy(r)*3){
+	if(buf == nil || n != w*h*3){
 		free(buf);
 		return -1;
 	}
@@ -432,7 +440,7 @@ nullpixels(uchar **bufp, Rectangle *rp)	/* drawlock held */
 		p[2] = t;
 	}
 	*bufp = buf;
-	*rp = r;
+	*rp = cr;
 	return n;
 }
 
@@ -448,8 +456,8 @@ nullwriteppm(int fd, uchar *buf, Rectangle r, int n)
 	return 0;
 }
 
-int
-nullppm(int fd)
+static int
+nullppmf(int fd, int w, int h)
 {
 	uchar *buf;
 	Rectangle r;
@@ -457,7 +465,7 @@ nullppm(int fd)
 
 	buf = nil;
 	qlock(&drawlock);
-	n = nullpixels(&buf, &r);
+	n = nullpixels(&buf, &r, w, h);
 	if(n < 0)
 		rv = -1;
 	else
@@ -465,6 +473,18 @@ nullppm(int fd)
 	qunlock(&drawlock);
 	free(buf);
 	return rv;
+}
+
+int
+nullppm(int fd)
+{
+	return nullppmf(fd, 0, 0);
+}
+
+int
+nullppmsize(int fd, int w, int h)
+{
+	return nullppmf(fd, w, h);
 }
 
 int
@@ -489,7 +509,7 @@ nullshot(char *path)
 	buf = nil;
 	qlock(&drawlock);
 	drawrecmark(path);
-	n = nullpixels(&buf, &r);
+	n = nullpixels(&buf, &r, 0, 0);
 	if(n < 0)
 		rv = -1;
 	else

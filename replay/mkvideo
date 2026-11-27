@@ -60,13 +60,13 @@ fi
 
 run() {
 	if [ -n "$START" ] && [ -n "$END" ]; then
-		"$REPLAY" -r "$FPS" -s "$START" -e "$END" -o - "$LOG"
+		"$REPLAY" -c -r "$FPS" -s "$START" -e "$END" -o - "$LOG"
 	elif [ -n "$START" ]; then
-		"$REPLAY" -r "$FPS" -s "$START" -o - "$LOG"
+		"$REPLAY" -c -r "$FPS" -s "$START" -o - "$LOG"
 	elif [ -n "$END" ]; then
-		"$REPLAY" -r "$FPS" -e "$END" -o - "$LOG"
+		"$REPLAY" -c -r "$FPS" -e "$END" -o - "$LOG"
 	else
-		"$REPLAY" -r "$FPS" -o - "$LOG"
+		"$REPLAY" -c -r "$FPS" -o - "$LOG"
 	fi
 }
 

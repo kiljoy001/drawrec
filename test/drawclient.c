@@ -77,11 +77,14 @@ static int	fontascent = 8;
 static int	mousefd = -1;
 static int	kbdfd = -1;
 static int	curx, cury;
+static int	stepms = 20;
+static int	drawid;			/* interactive drawing target */
+static char	wname[64];		/* current screen name in interactive mode */
 
 static void
 usage(void)
 {
-	fprintf(stderr, "usage: %s [-i] [-d shotdir] [-w sentfile]\n", argv0);
+	fprintf(stderr, "usage: %s [-i] [-d shotdir] [-w sentfile] [-s ms]\n", argv0);
 	exit(2);
 }
 
@@ -526,9 +529,32 @@ loadfont(void)
 }
 
 static void
+animatebox(void)
+{
+	Point prev;
+	int i, x, y, w, h;
+
+	w = 60;
+	h = 45;
+	y = scr.min.y+230;
+	prev = Pt(scr.min.x+20, y);
+	for(i=0; i<40; i++){
+		x = scr.min.x+20 + (Dx(scr)-40-w)*i/39;
+		fillrect(0, Cwhite, Rect(prev.x, prev.y, prev.x+w, prev.y+h));
+		fillrect(0, Cred, Rect(x, y, x+w, y+h));
+		bflush();
+		osmsleep(stepms);
+		prev = Pt(x, y);
+	}
+	fillrect(0, Cwhite, Rect(prev.x, prev.y, prev.x+w, prev.y+h));
+	bflush();
+}
+
+static void
 scene1(void)
 {
 	fillrect(0, Cwhite, scr);
+	animatebox();
 	borderrect(0, Cred, Rect(scr.min.x+40, scr.min.y+40,
 		scr.min.x+300, scr.min.y+200), 3);
 	borderrect(0, Cgreen, Rect(scr.min.x+340, scr.min.y+40,
@@ -538,14 +564,16 @@ scene1(void)
 	bstring(0, Pt(scr.min.x+40, scr.min.y+420), Cblack, "scene 1: rects, line, ellipse");
 	print("drawclient: scene 1\n");
 	bflush();
-	osmsleep(20);
+	osmsleep(stepms);
 	shot();
 }
 
 static void
 scene2(void)
 {
+	Point np;
 	Rectangle wr;
+	int i;
 
 	fillrect(0, Cwhite, scr);
 	bdraw(0, colid[Cgreen], Checkid, Rect(scr.min.x+330, scr.min.y+240,
@@ -556,14 +584,19 @@ scene2(void)
 	wr = Rect(scr.min.x+80, scr.min.y+260, scr.min.x+360, scr.min.y+420);
 	balloc(Winid, Screenid, Refbackup, scrchan, 0, wr, colval[Cyellow]);
 	borderrect(Winid, Cblue, wr, 4);
-	borigin(Winid, wr.min, Pt(wr.min.x+40, wr.min.y+20));
-	btop(Winid);
+	for(i=0; i<25; i++){
+		np = Pt(wr.min.x+8*(i+1), wr.min.y+2*(i+1));
+		borigin(Winid, wr.min, np);
+		btop(Winid);
+		bflush();
+		osmsleep(stepms);
+	}
 
 	bstring(0, Pt(scr.min.x+40, scr.min.y+455), Cblack,
 		"scene 2: mask, window, default font");
 	print("drawclient: scene 2\n");
 	bflush();
-	osmsleep(20);
+	osmsleep(stepms);
 	shot();
 }
 
@@ -579,7 +612,7 @@ scene3(void)
 		"scene 3: after resize to 800x500");
 	print("drawclient: scene 3 after resize\n");
 	bflush();
-	osmsleep(20);
+	osmsleep(stepms);
 	shot();
 }
 
@@ -604,13 +637,13 @@ static void
 drawbox(int x, int y, int b)
 {
 	if(b & 1)
-		fillrect(0, Cred, Rect(x-5, y-5, x+6, y+6));
+		fillrect(drawid, Cred, Rect(x-5, y-5, x+6, y+6));
 	else if(b & 2)
-		fillrect(0, Cgreen, Rect(x-5, y-5, x+6, y+6));
+		fillrect(drawid, Cgreen, Rect(x-5, y-5, x+6, y+6));
 	else if(b & 4)
-		fillrect(0, Cblue, Rect(x-5, y-5, x+6, y+6));
+		fillrect(drawid, Cblue, Rect(x-5, y-5, x+6, y+6));
 	else
-		fillrect(0, Cblack, Rect(x-5, y-5, x+6, y+6));
+		fillrect(drawid, Cblack, Rect(x-5, y-5, x+6, y+6));
 	bflush();
 }
 
@@ -654,7 +687,7 @@ drawrune(Rune r)
 		if(curx > scr.min.x+20)
 			curx -= 8;
 		cell = Rect(curx, cury-fontascent, curx+8, cury-fontascent+fontheight);
-		fillrect(0, Cwhite, cell);
+		fillrect(drawid, Cwhite, cell);
 		bflush();
 		return;
 	}
@@ -663,8 +696,8 @@ drawrune(Rune r)
 	s[0] = r;
 	s[1] = 0;
 	cell = Rect(curx, cury-fontascent, curx+8, cury-fontascent+fontheight);
-	fillrect(0, Cwhite, cell);
-	bstring(0, Pt(curx, cury), Cblack, s);
+	fillrect(drawid, Cwhite, cell);
+	bstring(drawid, Pt(curx, cury), Cblack, s);
 	curx += 8;
 	if(curx > scr.max.x-20){
 		curx = scr.min.x+20;
@@ -702,11 +735,39 @@ kbdproc(void *v)
 }
 
 static void
+watchresize(void *v)
+{
+	char name[64];
+	int id;
+
+	USED(v);
+	id = 2;
+	for(;;){
+		osmsleep(50);
+		if(readwinname(name, sizeof name) < 0)
+			continue;
+		if(strcmp(name, wname) == 0)
+			continue;
+		battach(id, name);
+		getinfo();
+		drawid = id;
+		id++;
+		snprint(wname, sizeof wname, "%s", name);
+		curx = scr.min.x+20;
+		cury = scr.min.y+20+fontascent;
+	}
+}
+
+static void
 interactmain(void)
 {
 	int consctl;
 
-	fillrect(0, Cwhite, scr);
+	snprint(wname, sizeof wname, "%s", "");
+	if(readwinname(wname, sizeof wname) < 0)
+		wname[0] = 0;
+	drawid = 0;
+	fillrect(drawid, Cwhite, scr);
 	bflush();
 	curx = scr.min.x+20;
 	cury = scr.min.y+20+fontascent;
@@ -717,10 +778,11 @@ interactmain(void)
 		fatal("open /dev/consctl");
 	if(write(consctl, "rawon", 5) != 5)
 		fatal("consctl rawon");
-	close(consctl);
+	/* keep consctl open: closing the last one turns raw mode off */
 	kbdfd = 0;	/* /dev/cons; drawterm has no /dev/kbd */
 	kproc("mouse", mouseproc, nil);
 	kproc("kbd", kbdproc, nil);
+	kproc("resize", watchresize, nil);
 	for(;;)
 		osmsleep(1000);
 }
@@ -780,6 +842,12 @@ main(int argc, char **argv)
 				fprintf(stderr, "drawclient: cannot create %s\n", argv[i]);
 				return 1;
 			}
+		}else if(strcmp(argv[i], "-s") == 0){
+			if(++i >= argc)
+				usage();
+			stepms = strtol(argv[i], nil, 0);
+			if(stepms < 0)
+				usage();
 		}else
 			usage();
 	}
@@ -803,14 +871,14 @@ main(int argc, char **argv)
 	scene1();
 	scene2();
 	bflush();
-	osmsleep(20);
+	osmsleep(stepms);
 
 	screenresize(Rect(0, 0, 800, 500));
 	waitresize(oldname);
 
 	scene3();
 	bflush();
-	osmsleep(20);
+	osmsleep(stepms);
 
 	close(datafd);
 	datafd = -1;

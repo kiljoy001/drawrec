@@ -73,10 +73,13 @@ static int	markmode;
 static int	framemode;
 static int	ratemode;
 static int	stillmode;
+static int	canvas;
+static int	canvasw, canvash;
 static double	fps = 30;
 static double	start;
 static double	end;
 static double	stillt;
+static uvlong	startns, endns;
 static char	*out = "-";
 static int	nemit;
 static ulong	lastflush;
@@ -86,7 +89,7 @@ static int	sawS;
 static void
 usage(void)
 {
-	fprintf(stderr, "usage: %s [-v] [-m DIR] [-f] [-r FPS] [-s START] [-e END] [-t T] [-o OUT] LOG\n", argv0);
+	fprintf(stderr, "usage: %s [-v] [-c] [-m DIR] [-f] [-r FPS] [-s START] [-e END] [-t T] [-o OUT] LOG\n", argv0);
 	exit(2);
 }
 
@@ -137,6 +140,14 @@ getrect(uchar *p)
 	r.max.x = le32(p+8);
 	r.max.y = le32(p+12);
 	return r;
+}
+
+static uvlong
+secs2ns(double s)
+{
+	if(s <= 0)
+		return 0;
+	return (uvlong)(s*1e9 + 0.5);
 }
 
 static uchar*
@@ -291,6 +302,33 @@ screenup(void)
 }
 
 static void
+canvassize(void)
+{
+	Rectangle r;
+	int i;
+
+	canvasw = Dx(logdat.r);
+	canvash = Dy(logdat.r);
+	for(i=0; i<logdat.nrec; i++){
+		if(logdat.rec[i].type != 'S' || logdat.rec[i].len < 16)
+			continue;
+		r = getrect(logdat.rec[i].data);
+		if(Dx(r) > canvasw)
+			canvasw = Dx(r);
+		if(Dy(r) > canvash)
+			canvash = Dy(r);
+	}
+}
+
+static int
+emitppm(int fd)
+{
+	if(canvas)
+		return nullppmsize(fd, canvasw, canvash);
+	return nullppm(fd);
+}
+
+static void
 writeppmfile(char *path)
 {
 	FILE *f;
@@ -299,7 +337,7 @@ writeppmfile(char *path)
 		fprintf(stderr, "drawreplay: %s: %s\n", path, strerror(errno));
 		exit(1);
 	}
-	if(nullppm(fileno(f)) < 0){
+	if(emitppm(fileno(f)) < 0){
 		fclose(f);
 		fatal("nullppm");
 	}
@@ -314,7 +352,7 @@ emitframe(double t)
 	if(verbose)
 		fprintf(stderr, "frame %d t=%.6f\n", nemit, t);
 	if(strcmp(out, "-") == 0){
-		if(nullppm(1) < 0)
+		if(emitppm(1) < 0)
 			fatal("write frame");
 	}else{
 		snprint(path, sizeof path, out, nemit);
@@ -550,7 +588,7 @@ apply(int i, Rec *r)
 				badlog("mark label too long");
 			memmove(label, r->data, r->len);
 			label[r->len] = 0;
-			if(t >= start && t <= end)
+			if(r->t >= startns && r->t <= endns)
 				markframe(label);
 		}
 		break;
@@ -597,6 +635,7 @@ main(int argc, char **argv)
 	long n;
 	int i, endgiven;
 	double t, nextframe;
+	uvlong stillns, nextns;
 
 	argv0 = argv[0];
 	logpath = nil;
@@ -605,6 +644,8 @@ main(int argc, char **argv)
 	for(i=1; i<argc; i++){
 		if(strcmp(argv[i], "-v") == 0)
 			verbose = 1;
+		else if(strcmp(argv[i], "-c") == 0)
+			canvas = 1;
 		else if(strcmp(argv[i], "-m") == 0){
 			if(++i >= argc)
 				usage();
@@ -657,6 +698,12 @@ main(int argc, char **argv)
 	else if(endgiven == 0)
 		end = (double)logdat.rec[logdat.nrec-1].t/1e9;
 
+	if(canvas)
+		canvassize();
+	startns = secs2ns(start);
+	endns = secs2ns(end);
+	stillns = secs2ns(stillt);
+
 	snprint(size, sizeof size, "%dx%d", Dx(logdat.r), Dy(logdat.r));
 	if(chantostr(chans, logdat.chan) == nil){
 		fprintf(stderr, "drawreplay: bad channel in header\n");
@@ -678,10 +725,13 @@ main(int argc, char **argv)
 		Rec *r = &logdat.rec[i];
 
 		t = (double)r->t/1e9;
-		if(stillmode && t > stillt)
+		if(stillmode && r->t > stillns)
 			break;
 		if(ratemode){
-			while(nextframe < t && nextframe <= end){
+			for(;;){
+				nextns = secs2ns(nextframe);
+				if(nextns >= r->t || nextns > endns)
+					break;
 				emitframe(nextframe);
 				nextframe += 1.0/fps;
 			}
@@ -689,12 +739,15 @@ main(int argc, char **argv)
 		apply(i, r);
 		if(framemode && nullflushes != lastflush){
 			lastflush = nullflushes;
-			if(t >= start && t <= end)
+			if(r->t >= startns && r->t <= endns)
 				emitframe(t);
 		}
 	}
 	if(ratemode){
-		while(nextframe <= end){
+		for(;;){
+			nextns = secs2ns(nextframe);
+			if(nextns > endns)
+				break;
 			emitframe(nextframe);
 			nextframe += 1.0/fps;
 		}
@@ -703,7 +756,7 @@ main(int argc, char **argv)
 		if(verbose)
 			fprintf(stderr, "still at t=%.6f\n", stillt);
 		if(strcmp(out, "-") == 0){
-			if(nullppm(1) < 0)
+			if(emitppm(1) < 0)
 				fatal("write still");
 		}else
 			writeppmfile(out);

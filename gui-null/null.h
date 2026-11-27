@@ -7,4 +7,5 @@
  */
 extern ulong nullflushes;
 int nullppm(int);
+int nullppmsize(int, int, int);
 int nullshot(char*);
