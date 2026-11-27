@@ -28,7 +28,7 @@ program drew, at any frame rate, byte for byte.
 | `Make.*` / `CONF=` | per-platform builds | new `Make.null` |
 
 The backend interface in `kern/screen.h` is small, which is what makes a
-headless backend and a replay viewer cheap: a backend provides the screen
+headless backend and a replayer cheap: a backend provides the screen
 image, flushes, cursor and colour map, and feeds mouse and keyboard events in
 through `mousetrack`/`absmousetrack` and the keyboard queue.
 
@@ -52,10 +52,14 @@ through `mousetrack`/`absmousetrack` and the keyboard queue.
    timestamps; a still at time T; a time range.
 5. **Video** (`replay/mkvideo`): log to mp4 and gif through
    `ffmpeg -f image2pipe`.
-6. **Viewer** (later): the replayer on a real backend (gui-x11 or gui-wl), so
-   a recording plays back in a drawterm window at real speed, with pause,
-   step and seek. This is "replaying the stream through drawterm" for a
-   person rather than a test.
+6. **Device server** (`devsrv/`): headless drawrec serves only its own
+   devices over 9P: `draw`, `mouse`, `cursor`, `cons`/`kbd`, `snarf`, the
+   minimum a libdraw program needs. Any 9front machine is a target by
+   mounting them and binding them over its /dev before running the program;
+   no rcpu, no auth server and no CPU listener on the target, and the target
+   chooses itself. Built from drawterm's own pieces: its kernel already
+   serves these devices, and its exportfs code serves a namespace over 9P.
+   The served namespace holds those devices and nothing else: no host files.
 
 ## Hooks into drawterm
 
@@ -64,7 +68,9 @@ Kept to one call per event so drawrec rebases onto upstream drawterm easily:
 - `devdraw.c`: client open (`N`), client free (`X`), each data write before
   `drawmesg` (`D`), ctl writes (`C`), colour map writes (`K`).
 - `term.c`: `screenwin` and `screenflush` record the console's pixels (`P`).
-- `main.c` / backend start: the screen's size and channel (`S`).
+- `term.c`: the screen's size and channel (`S`) is recorded at the top of
+  `screenwin()`, which runs at start-up and after every resize, so it needs
+  no hook in `main.c` or the backends.
 
 Everything else lives in new files. No change to libmemdraw or libdraw.
 
@@ -75,7 +81,8 @@ Each phase ends with its tests passing on pop-os, committed on branch
 
 1. **gui-null.** `make CONF=null` builds a headless drawterm. Test: start it
    with a control FIFO, take a `shot`, quit; the PPM has the configured size.
-2. **Recorder and format.** `DRAWREC=log` writes v1 logs; `doc/format.md`.
+2. **Recorder and format.** `DRAWREC=log` writes v1 logs; the format spec is
+   written in `doc/format.md`.
    Test: a draw client (below) produces a log whose records decode and match
    what it sent.
 3. **Replayer.** Frames at marks, flushes and fixed fps; still at T.
@@ -88,29 +95,40 @@ Each phase ends with its tests passing on pop-os, committed on branch
    draw, load a subfont and draw a string, flush, resize), so phases 1 to 5
    are tested with no Plan 9 machine.
 7. **README** with record, headless, replay, video, format and security.
-8. **Live capture** (needs Scott's go-ahead and a target): connect the
-   headless drawterm to a CPU server with rcpu and auth (vm5's live CD or
-   dev9p), run a real program (an o9irc GUI test, rio), record, replay,
-   check exactness against live shots.
+8. **Live capture through the device server**: drawrec listens; a 9front
+   target mounts its devices (for example
+   `mount -c tcp!pop-os!PORT /mnt/drawrec`, then `bind` its `draw`, `mouse`,
+   `cons`, `cursor` over `/dev`) and runs a real program (an o9irc GUI test,
+   rio). Record, replay, check exactness against live shots. Any target
+   works; the harness takes the target as a parameter, and vm5 is the first
+   one tested.
 9. **GUI test harness**: a library the o9irc tests (`test_gui_mouse_qemu.py`,
-   `test_gui_mock_qemu.py`) use: start the program under headless drawterm,
-   drive mouse and keys through the FIFO, take stills, compare against
-   reference images, attach a video to a failing test.
-10. **Viewer** on gui-x11/gui-wl.
+   `test_gui_mock_qemu.py`) use: start drawrec, have the target mount it and
+   run the program, drive mouse and keys through the FIFO, take stills,
+   compare against reference images, attach a video to a failing test.
+
+No interactive viewer: the output is files (PPM stills, mp4 and gif made with
+ffmpeg).
 
 ## Tests
 
 - Unit: log encode/decode; FIFO command parsing.
 - Integration on pop-os: the local draw client through gui-null; record,
   replay, and the byte-exact comparison; video build.
-- Live (phase 8 on): the same exactness check with a real 9front program.
+- Live (phase 8 on): the same exactness check with a real 9front program
+  that draws through mounted drawrec devices.
 
 ## Security
 
-drawterm shares the host's files with the remote side as /mnt/term. Every
-way drawrec starts drawterm (scripts, tests, docs) passes `-r` with a scratch
-directory, never `$HOME` or `/`, and nothing exports the host file system
-(no `listen1 -t exportfs`). Logs contain everything the program drew, which
+drawterm shares the host's files with the remote side as /mnt/term. The
+device server must serve only drawrec's devices, never a host directory; a
+test checks that walking anywhere else fails. Where drawterm itself is
+started as a client (if ever), it passes `-r` with a scratch directory, never
+`$HOME` or `/`, and nothing exports the host file system (no
+`listen1 -t exportfs`). The device server listens only while a test runs; on
+a shared network anyone could draw on it or read what is drawn, so bind it to
+the interface the target reaches, and add auth (dp9ik, as drawterm has) if it
+is ever left running. Logs contain everything the program drew, which
 can include text typed or shown on screen; treat them like screenshots.
 
 ## Keeping up with drawterm
@@ -133,8 +151,6 @@ protocol traffic but replay input, not rendering. Not yet checked: the full
 
 ## Open questions
 
-- Live target for phase 8: vm5 (live CD, cpu listener and auth to set up in
-  /tmp) or dev9p.
 - Should logs be compressed (most of a log is repeated draw ops)?
 - Cursor: record cursor changes and draw the cursor into frames, or leave it
   out of stills (better for exact comparisons) and only add it to video?
