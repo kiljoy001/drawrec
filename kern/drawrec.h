@@ -9,4 +9,5 @@ void	drawrecpixels(Memimage*, Rectangle);
 void	drawrecclient(int, int);
 void	drawrecwrite(int, int, void*, long);
 void	drawrecmark(char*);
+void	drawrecflush(void);
 void	drawrecclose(void);

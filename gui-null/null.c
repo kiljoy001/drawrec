@@ -27,6 +27,7 @@ Memimage*	gscreen;
 ulong		nullflushes;
 
 static char*	snarfbuf;
+static char*	ctlpath;
 
 extern char*	geometry;
 
@@ -119,6 +120,57 @@ nullkey(Rune r)
 	kbdkey(r, 0);
 }
 
+/*
+ * "sync" reply for the harness: flush the recorder, then atomically write
+ * "sync FLUSHES BYTES" to DRAWNULL_CTL.sync.  The byte count is the log
+ * size after the flush, so a waiter can see that recording caught up.
+ */
+static void
+nullsync(void)
+{
+	char *path, *tmp, *rec, line[128];
+	struct stat st;
+	long long bytes;
+	int fd, len, n;
+
+	if(ctlpath == nil)
+		return;
+	len = strlen(ctlpath);
+	path = malloc(len+6);
+	tmp = malloc(len+10);
+	if(path == nil || tmp == nil){
+		free(path);
+		free(tmp);
+		return;
+	}
+	snprint(path, len+6, "%s.sync", ctlpath);
+	snprint(tmp, len+10, "%s.sync.tmp", ctlpath);
+
+	qlock(&drawlock);
+	drawrecflush();
+	bytes = 0;
+	rec = getenv("DRAWREC");
+	if(rec != nil && stat(rec, &st) == 0)
+		bytes = (long long)st.st_size;
+	n = snprint(line, sizeof line, "sync %d %lld\n", (int)nullflushes, bytes);
+	qunlock(&drawlock);
+
+	fd = open(tmp, O_WRONLY|O_CREAT|O_TRUNC, 0666);
+	if(fd < 0)
+		goto out;
+	if(write(fd, line, n) != n){
+		close(fd);
+		remove(tmp);
+		goto out;
+	}
+	close(fd);
+	if(rename(tmp, path) < 0)
+		remove(tmp);
+out:
+	free(path);
+	free(tmp);
+}
+
 static void
 nullctl(char *line)
 {
@@ -204,6 +256,10 @@ nullctl(char *line)
 		qlock(&drawlock);
 		drawrecmark(f[1]);
 		qunlock(&drawlock);
+		return;
+	}
+	if(strcmp(f[0], "sync") == 0){
+		nullsync();
 		return;
 	}
 	if(strcmp(f[0], "quit") == 0){
@@ -305,8 +361,10 @@ screeninit(void)
 		panic("screensize failed");
 	gscreen->clipr = r;
 
-	if((s = getenv("DRAWNULL_CTL")) != nil)
+	if((s = getenv("DRAWNULL_CTL")) != nil){
+		ctlpath = strdup(s);
 		kproc("nullctl", nullctlproc, strdup(s));
+	}
 
 	qlock(&drawlock);
 	terminit();

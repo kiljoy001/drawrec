@@ -244,6 +244,19 @@ drawrecmark(char *label)
 		recfail();
 }
 
+/*
+ * Flush buffered records so a watcher can see them.  Called under drawlock
+ * like every other entry point; cheap no-op when not recording.
+ */
+void
+drawrecflush(void)
+{
+	if(recf == nil || recerr)
+		return;
+	if(fflush(recf) != 0)
+		recfail();
+}
+
 void
 drawrecclose(void)
 {

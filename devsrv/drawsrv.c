@@ -217,16 +217,6 @@ lookup(char *name)
 	return nil;
 }
 
-static int
-blocking(Entry *e)
-{
-	if(e == nil || e->path == nil)
-		return 0;
-	return strcmp(e->name, "mouse") == 0
-	    || strcmp(e->name, "cons") == 0
-	    || strcmp(e->name, "kbd") == 0;
-}
-
 static Fid*
 fidget(Conn *c, uint id)
 {
@@ -721,6 +711,7 @@ struct Rd
 	ushort	tag;
 	vlong	offset;
 	uint	count;
+	int	isdir;
 };
 
 static void
@@ -747,6 +738,15 @@ readproc(void *v)
 		if(buf == nil){
 			n = -1;
 			werrstr("out of memory");
+		}else if(rd->isdir){
+			if(rd->offset != f->diroff){
+				n = -1;
+				werrstr("drawsrv: bad directory offset");
+			}else{
+				n = sysread(f->fd, buf, rd->count);
+				if(n > 0)
+					f->diroff += n;
+			}
 		}else
 			n = syspread(f->fd, buf, rd->count, rd->offset);
 	}
@@ -814,7 +814,12 @@ xread(Conn *c, Fcall *f)
 	if(count > c->msize - IOHDRSZ)
 		count = c->msize - IOHDRSZ;
 
-	if(fi->ent != nil && fi->ent->path != nil && blocking(fi->ent) && !(fi->qid.type & QTDIR)){
+	/*
+	 * Every kernel read may block (draw/N/refresh and mouse/cons do), so
+	 * run each in a kproc; only the synthetic root and label are served
+	 * here.  Tflush marks the request cancelled while it waits.
+	 */
+	if(fi->ent != nil && fi->ent->path != nil){
 		rq = mallocz(sizeof *rq, 1);
 		rd = mallocz(sizeof *rd, 1);
 		if(rq == nil || rd == nil){
@@ -835,6 +840,7 @@ xread(Conn *c, Fcall *f)
 		rd->tag = f->tag;
 		rd->offset = off;
 		rd->count = count;
+		rd->isdir = (fi->qid.type & QTDIR) != 0;
 		connref(c);
 		kproc("drawsrv-read", readproc, rd);
 		return;		/* fid reference goes to the reader */
@@ -848,20 +854,8 @@ xread(Conn *c, Fcall *f)
 	}
 	if(fi->ent == nil)
 		n = rootread(buf, count, off);
-	else if(fi->ent->path == nil)
+	else
 		n = labelread(buf, count, off);
-	else if(fi->qid.type & QTDIR){
-		if(off != fi->diroff){
-			free(buf);
-			fidput(c, fi);
-			rerror(c, f, "drawsrv: bad directory offset");
-			return;
-		}
-		n = sysread(fi->fd, buf, count);
-		if(n > 0)
-			fi->diroff += n;
-	}else
-		n = syspread(fi->fd, buf, count, off);
 	if(n < 0){
 		errstr(err, sizeof err);
 		free(buf);

@@ -7,3 +7,5 @@ drawterm.exe
 /replay/drawreplay
 /test/drawclient
 /devsrv/drawsrv
+__pycache__/
+*.pyc
