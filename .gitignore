@@ -4,3 +4,4 @@
 drawterm.exe
 .scratch/
 /replay/drawrecdump
+/test/drawclient
