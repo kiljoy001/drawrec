@@ -618,6 +618,7 @@ xopen(Conn *c, Fcall *f)
 	Fid *fi;
 	Fcall r;
 	int fd;
+	Dir *dp;
 	char err[ERRMAX];
 	char path[512];
 
@@ -666,6 +667,13 @@ xopen(Conn *c, Fcall *f)
 		fi->open = 1;
 		fi->mode = f->mode;
 		fi->diroff = 0;
+		/* opening draw/new turns the kernel chan into the new
+		 * connection's ctl file, so its qid changes */
+		dp = dirfstat(fd);
+		if(dp != nil){
+			fi->qid = dp->qid;
+			free(dp);
+		}
 	}
 	memset(&r, 0, sizeof r);
 	r.type = Ropen;
@@ -990,7 +998,10 @@ xstat(Conn *c, Fcall *f)
 			rerror(c, f, "drawsrv: bad path");
 			return;
 		}
-		dp = dirstat(path);
+		if(fi->open && fi->fd >= 0)
+			dp = dirfstat(fi->fd);
+		else
+			dp = dirstat(path);
 		if(dp == nil){
 			fidput(c, fi);
 			rerror(c, f, "drawsrv: stat failed");
