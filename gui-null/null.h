@@ -6,4 +6,5 @@
  * nullshot writes the current screen as a binary PPM (P6).
  */
 extern ulong nullflushes;
+int nullppm(int);
 int nullshot(char*);

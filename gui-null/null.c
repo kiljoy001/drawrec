@@ -398,24 +398,19 @@ titlewrite(char *buf)
  * Write the screen as a binary PPM (P6).  RGB24 is stored b,g,r
  * in memory, so swap the red and blue bytes before writing.
  */
-int
-nullshot(char *path)
+static int
+nullpixels(uchar **bufp, Rectangle *rp)	/* drawlock held */
 {
 	Memimage *m;
 	Rectangle r;
 	uchar *buf, *p;
-	char hdr[64], *tmp;
-	int fd, n, hlen;
+	int n;
 
 	if(gscreen == nil)
 		return -1;
-	qlock(&drawlock);
 	r = gscreen->clipr;
-	if(badrect(r) || Dx(r) <= 0 || Dy(r) <= 0){
-		qunlock(&drawlock);
+	if(badrect(r) || Dx(r) <= 0 || Dy(r) <= 0)
 		return -1;
-	}
-	drawrecmark(path);
 	n = Dx(r)*Dy(r)*3;
 	m = allocmemimage(Rect(0, 0, Dx(r), Dy(r)), RGB24);
 	buf = nil;
@@ -425,7 +420,6 @@ nullshot(char *path)
 			n = unloadmemimage(m, m->r, buf, n);
 		freememimage(m);
 	}
-	qunlock(&drawlock);
 	if(buf == nil || n != Dx(r)*Dy(r)*3){
 		free(buf);
 		return -1;
@@ -437,26 +431,77 @@ nullshot(char *path)
 		p[0] = p[2];
 		p[2] = t;
 	}
+	*bufp = buf;
+	*rp = r;
+	return n;
+}
+
+static int
+nullwriteppm(int fd, uchar *buf, Rectangle r, int n)
+{
+	char hdr[64];
+	int hlen;
+
+	hlen = snprint(hdr, sizeof hdr, "P6\n%d %d\n255\n", Dx(r), Dy(r));
+	if(write(fd, hdr, hlen) != hlen || write(fd, buf, n) != n)
+		return -1;
+	return 0;
+}
+
+int
+nullppm(int fd)
+{
+	uchar *buf;
+	Rectangle r;
+	int n, rv;
+
+	buf = nil;
+	qlock(&drawlock);
+	n = nullpixels(&buf, &r);
+	if(n < 0)
+		rv = -1;
+	else
+		rv = nullwriteppm(fd, buf, r, n);
+	qunlock(&drawlock);
+	free(buf);
+	return rv;
+}
+
+int
+nullshot(char *path)
+{
+	uchar *buf;
+	Rectangle r;
+	char *tmp;
+	int fd, n, rv;
 
 	tmp = malloc(strlen(path)+5);
-	if(tmp == nil){
-		free(buf);
+	if(tmp == nil)
 		return -1;
-	}
 	strcpy(tmp, path);
 	strcat(tmp, ".tmp");
-	hlen = snprint(hdr, sizeof hdr, "P6\n%d %d\n255\n", Dx(r), Dy(r));
 	fd = open(tmp, O_WRONLY|O_CREAT|O_TRUNC, 0666);
-	if(fd < 0 || write(fd, hdr, hlen) != hlen || write(fd, buf, n) != n){
-		if(fd >= 0)
-			close(fd);
-		remove(tmp);
+	if(fd < 0){
 		free(tmp);
-		free(buf);
 		return -1;
 	}
-	close(fd);
+
+	buf = nil;
+	qlock(&drawlock);
+	drawrecmark(path);
+	n = nullpixels(&buf, &r);
+	if(n < 0)
+		rv = -1;
+	else
+		rv = nullwriteppm(fd, buf, r, n);
+	qunlock(&drawlock);
 	free(buf);
+	close(fd);
+	if(rv < 0){
+		remove(tmp);
+		free(tmp);
+		return -1;
+	}
 	if(rename(tmp, path) < 0){
 		remove(tmp);
 		free(tmp);
