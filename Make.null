@@ -1,0 +1,16 @@
+# Null
+PTHREAD=-pthread
+AR=ar
+AS=as
+RANLIB=ranlib
+CC=cc
+CFLAGS=-Wall -Wno-missing-braces -Wno-parentheses -ggdb -I$(ROOT) -I$(ROOT)/include -I$(ROOT)/kern -c -D_THREAD_SAFE $(PTHREAD) -O2
+O=o
+OS=posix
+GUI=null
+LDADD=-ggdb -lm -lrt
+LDFLAGS=$(PTHREAD)
+TARG=drawterm
+AUDIO=none
+
+all: default

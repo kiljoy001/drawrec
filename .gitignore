@@ -1,0 +1,5 @@
+*.o
+*.a
+/drawterm
+drawterm.exe
+.scratch/
