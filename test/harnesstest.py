@@ -105,7 +105,7 @@ def main():
 
     run = drawrec.run_rc(mnt, "colors")
     want_run = [
-        "@{rfork n; bind -b /tmp/drawrec/mnt /dev; exec colors} &",
+        "@{rfork n; bind -b /tmp/drawrec/mnt /dev; font=(); exec colors} &",
         "drawrecpid=$apid",
     ]
     check(run == want_run, "run_rc", str(run))

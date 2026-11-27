@@ -465,10 +465,14 @@ def run_rc(mnt, program, font=None, errfile=None):
     captures the background process id in drawrecpid.  Do not use $pid:
     that is rc's own variable (the shell's pid).  bind -b puts the mounted
     devices at the front of the union /dev, leaving the caller's /dev
-    alone.  font, if given, sets $font for the program only; errfile, if
-    given, receives the program's standard error.
+    alone.  font, if given, sets $font for the program only; otherwise $font
+    is cleared so libdraw uses its built-in font, as a target's own $font
+    can name subfonts its file system does not have (vm5's live CD names
+    vga.0000-007F where the files are vga.0000_007f), and libdraw then
+    skips every rune without an error.  errfile, if given, receives the
+    program's standard error.
     """
-    setfont = "font=%s; " % font if font else ""
+    setfont = "font=%s; " % font if font else "font=(); "
     redir = " >[2]%s" % errfile if errfile else ""
     return [
         "@{rfork n; bind -b %s /dev; %sexec %s%s} &" % (mnt, setfont, program, redir),
