@@ -26,6 +26,7 @@ OFILES=\
 	devssl.$O\
 	devtls.$O\
 	devtab.$O\
+	drawrec.$O\
 	error.$O\
 	parse.$O\
 	pgrp.$O\

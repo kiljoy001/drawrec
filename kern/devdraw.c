@@ -10,6 +10,7 @@
 #include	<memlayer.h>
 #include	<cursor.h>
 #include	"screen.h"
+#include	"drawrec.h"
 
 enum
 {
@@ -1033,6 +1034,7 @@ drawopen(Chan *c, int omode)
 		cl = drawnewclient();
 		if(cl == 0)
 			error(Enodev);
+		drawrecclient('N', cl->slot+1);
 		c->qid.path = Qctl|((cl->slot+1)<<QSHIFT);
 	}
 
@@ -1101,6 +1103,7 @@ drawclose(Chan *c)
 	if(QID(c->qid) == Qctl)
 		cl->busy = 0;
 	if((c->flag&COPEN) && (decref(&cl->r)==0)){
+		drawrecclient('X', cl->slot+1);
 		while((r = cl->refresh) != nil){
 			cl->refresh = r->next;
 			free(r);
@@ -1281,10 +1284,12 @@ drawwrite(Chan *c, void *a, long n, vlong off)
 	case Qctl:
 		if(n != 4)
 			error("unknown draw control request");
+		drawrecwrite('C', cl->slot+1, a, n);
 		cl->infoid = BGLONG((uchar*)a);
 		break;
 
 	case Qcolormap:
+		drawrecwrite('K', cl->slot+1, a, n);
 		m = n;
 		n = 0;
 		while(m > 0){
@@ -1320,6 +1325,7 @@ drawwrite(Chan *c, void *a, long n, vlong off)
 		break;
 
 	case Qdata:
+		drawrecwrite('D', cl->slot+1, a, n);
 		drawmesg(cl, a, n);
 		drawwakeall();
 		break;

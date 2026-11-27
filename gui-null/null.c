@@ -21,6 +21,7 @@
 #define ulong p9_ulong
 
 #include "null.h"
+#include "drawrec.h"
 
 Memimage*	gscreen;
 ulong		nullflushes;
@@ -195,7 +196,19 @@ nullctl(char *line)
 			fprint(2, "null: shot %s failed\n", f[1]);
 		return;
 	}
+	if(strcmp(f[0], "mark") == 0){
+		if(n != 2){
+			fprint(2, "null: usage: mark LABEL\n");
+			return;
+		}
+		qlock(&drawlock);
+		drawrecmark(f[1]);
+		qunlock(&drawlock);
+		return;
+	}
 	if(strcmp(f[0], "quit") == 0){
+		qlock(&drawlock);
+		drawrecclose();
 		exit(0);
 		return;
 	}
@@ -260,7 +273,7 @@ screensize(Rectangle r, ulong chan)
 	if(gscreen != nil)
 		freememimage(gscreen);	/* devdraw holds its own ref to the data */
 	gscreen = m;
-	gscreen->clipr = r;
+	gscreen->clipr = ZR;	/* term.c's resizeproc sets clipr, then redraws */
 }
 
 void
@@ -402,6 +415,7 @@ nullshot(char *path)
 		qunlock(&drawlock);
 		return -1;
 	}
+	drawrecmark(path);
 	n = Dx(r)*Dy(r)*3;
 	m = allocmemimage(Rect(0, 0, Dx(r), Dy(r)), RGB24);
 	buf = nil;

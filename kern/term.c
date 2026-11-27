@@ -7,6 +7,7 @@
 #include	<draw.h>
 #include	<memdraw.h>
 #include	"screen.h"
+#include	"drawrec.h"
 
 extern Memimage		*gscreen;
 
@@ -24,6 +25,7 @@ static void termscreenputs(char*, int);
 static void
 screenflush(void)
 {
+	drawrecpixels(gscreen, flushr);
 	flushmemscreen(flushr);
 	flushr = Rect(10000, 10000, -10000, -10000);
 }
@@ -44,6 +46,7 @@ screenwin(void)
 	char *greet;
 	Memimage *grey;
 
+	drawrecscreen(gscreen);
 	back = memwhite;
 	conscol = memblack;
 	memfillcolor(gscreen, 0x444488FF);
@@ -71,6 +74,7 @@ screenwin(void)
 	window.min.y += h+6;
 	curpos = window.min;
 	window.max.y = window.min.y+((window.max.y-window.min.y)/h)*h;
+	drawrecpixels(gscreen, gscreen->r);
 	flushmemscreen(gscreen->r);
 
 	drawscreenputs(kmesg.buf, kmesg.n);
