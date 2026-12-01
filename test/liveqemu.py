@@ -202,19 +202,38 @@ def run(args, workdir):
         if server.alive():
             server.quit()
 
-    counts = count_records(server.logpath)
-    if not counts["N"] or not counts["D"]:
-        raise RuntimeError("the target did not draw through drawsrv: %r\n%s" %
-                           (counts, console.tail() if console else ""))
-    if all_identical(shots):
-        raise RuntimeError("every still is identical; the program drew nothing")
-    results = drawrec.verify_exact(server)
-    print("records: N=%d D=%d" % (counts["N"], counts["D"]))
-    print("exact: %s" % results)
-    mp4, gif = drawrec.video(server.logpath, os.path.join(workdir, "video"))
+    problems = []
+    counts = None
+    try:
+        counts = count_records(server.logpath)
+        if not counts["N"] or not counts["D"]:
+            problems.append("the target did not draw through drawsrv: %r" %
+                            (counts,))
+    except Exception as e:
+        problems.append("record check: %s" % e)
+    try:
+        if all_identical(shots):
+            problems.append("every still is identical; the program drew nothing")
+    except Exception as e:
+        problems.append("still check: %s" % e)
+    if counts is not None:
+        print("records: N=%d D=%d" % (counts["N"], counts["D"]))
+    try:
+        results = drawrec.verify_exact(server)
+        print("exact: %s" % results)
+    except Exception as e:
+        problems.append("exact: %s" % e)
     print("shots: %s" % server.shotsdir)
     print("log: %s" % server.logpath)
-    print("video: %s %s" % (mp4, gif))
+    try:
+        mp4, gif = drawrec.video(server.logpath,
+                                 os.path.join(workdir, "video"))
+        print("video: %s %s" % (mp4, gif))
+    except Exception as e:
+        problems.append("video: %s" % e)
+    if problems:
+        raise RuntimeError("; ".join(problems) +
+                           ("\n" + console.tail() if console else ""))
     return 0
 
 
