@@ -1,5 +1,11 @@
 ROOT=.
 
+# `make check` must work on a plain Linux box with no 9front and no window
+# system.  The tests drive gui-null, so select the headless build for them.
+ifneq ($(filter check,$(MAKECMDGOALS)),)
+CONF ?= null
+endif
+
 include Make.config
 
 OFILES=\
@@ -76,3 +82,15 @@ libip/libip.a:
 
 gui-$(GUI)/libgui.a:
 	(cd gui-$(GUI); $(MAKE))
+
+# Format, replay and exactness tests.  No 9front machine, no display, no
+# network: everything runs against gui-null and the local draw client.
+.PHONY: check
+check:
+	@echo "check: building headless drawterm and test tools"
+	@$(MAKE) --no-print-directory CONF=null default
+	@$(MAKE) --no-print-directory -C test CONF=null
+	@$(MAKE) --no-print-directory -C replay CONF=null drawreplay drawrecdump
+	sh test/rectest.sh
+	sh test/exacttest.sh
+	@echo "check: PASS"
