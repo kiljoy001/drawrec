@@ -98,9 +98,9 @@ file system.
 ### Requirements
 
 - QEMU (`qemu-system-i386`, or `qemu-system-x86_64` with `--arch amd64`).
-- An installed 9front disk image that puts its console on COM1 and boots to a
-  `term% ` prompt (`console=0 b115200` in `plan9.ini`).  The base system's
-  `colors` program is enough for the check.
+- An installed 9front raw disk image that puts its console on COM1 and boots
+  to a `term% ` prompt (`console=0 b115200` in `plan9.ini`).  The base
+  system's `colors` program is enough for the check.
 - Python 3 for `test/liveqemu.py`; `ffmpeg` for the video.
 - KVM is used when `/dev/kvm` is readable and writable; it is optional.
 - One free port on the host loopback.  drawsrv binds `127.0.0.1:PORT`; QEMU's
